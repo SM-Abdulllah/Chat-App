@@ -1,12 +1,8 @@
-import 'dart:async';
-
 import 'package:chat_app/services/chat_service.dart';
-import 'package:chat_app/services/notification_service.dart';
 import 'package:chat_app/widgets/chat_messages.dart';
 import 'package:chat_app/widgets/new_message.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -18,52 +14,14 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
+  final _knownConversationTimes = <String, int>{};
+
   String? _selectedConversationId;
   var _isConversationActionRunning = false;
-
-  Future<void> _setupPushNotifications() async {
-    await NotificationService.initializeForCurrentUser();
-
-    _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen((
-      message,
-    ) {
-      final notification = message.notification;
-
-      if (!mounted || notification == null) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${notification.title ?? 'New message'}: ${notification.body ?? ''}',
-          ),
-        ),
-      );
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-
-    _setupPushNotifications();
-  }
-
-  @override
-  void dispose() {
-    _foregroundMessageSubscription?.cancel();
-    super.dispose();
-  }
+  var _hasLoadedConversations = false;
 
   Future<void> _signOut() async {
-    try {
-      await NotificationService.removeCurrentUserToken();
-    } finally {
-      await FirebaseAuth.instance.signOut();
-    }
+    await FirebaseAuth.instance.signOut();
   }
 
   Future<void> _createGroup() async {
@@ -287,6 +245,7 @@ class _ChatScreenState extends State<ChatScreen> {
               return rightTime.compareTo(leftTime);
             });
             _syncSelectedConversation(conversations);
+            _notifyAboutIncomingMessages(conversations);
 
             final selectedConversation = conversations
                 .where((doc) => doc.id == _selectedConversationId)
@@ -350,6 +309,51 @@ class _ChatScreenState extends State<ChatScreen> {
         : null;
 
     return timestamp?.millisecondsSinceEpoch ?? 0;
+  }
+
+  void _notifyAboutIncomingMessages(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> conversations,
+  ) {
+    final user = FirebaseAuth.instance.currentUser!;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+
+      String? latestIncomingMessage;
+
+      for (final conversation in conversations) {
+        final data = conversation.data();
+        final timestamp = _sortTime(data);
+        final previousTimestamp = _knownConversationTimes[conversation.id];
+
+        _knownConversationTimes[conversation.id] = timestamp;
+
+        if (!_hasLoadedConversations ||
+            previousTimestamp == null ||
+            timestamp <= previousTimestamp ||
+            data['lastMessageSenderId'] == user.uid) {
+          continue;
+        }
+
+        final message = '${data['lastMessage'] ?? ''}'.trim();
+        if (message.isNotEmpty) {
+          latestIncomingMessage = message;
+        }
+      }
+
+      _hasLoadedConversations = true;
+
+      if (latestIncomingMessage == null) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('New message: $latestIncomingMessage')),
+      );
+    });
   }
 }
 
