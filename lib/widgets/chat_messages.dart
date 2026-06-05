@@ -20,7 +20,15 @@ class ChatMessages extends StatelessWidget {
         }
 
         if (chatSnapshots.hasError) {
-          return const Center(child: Text('Something went wrong.'));
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                _messageLoadError(chatSnapshots.error),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
         }
 
         if (!chatSnapshots.hasData || chatSnapshots.data!.docs.isEmpty) {
@@ -85,5 +93,14 @@ class ChatMessages extends StatelessWidget {
         );
       },
     );
+  }
+
+  String _messageLoadError(Object? error) {
+    if (error is FirebaseException) {
+      final details = error.message ?? error.code;
+      return 'Could not load messages: $details';
+    }
+
+    return 'Could not load messages. Please try again.';
   }
 }

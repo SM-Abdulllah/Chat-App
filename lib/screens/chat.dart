@@ -235,7 +235,15 @@ class _ChatScreenState extends State<ChatScreen> {
             }
 
             if (snapshot.hasError) {
-              return const Center(child: Text('Could not load conversations.'));
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    _conversationLoadError(snapshot.error),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
             }
 
             final conversations = [...?snapshot.data?.docs];
@@ -294,6 +302,15 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+  }
+
+  String _conversationLoadError(Object? error) {
+    if (error is FirebaseException) {
+      final details = error.message ?? error.code;
+      return 'Could not load conversations: $details';
+    }
+
+    return 'Could not load conversations. Please try again.';
   }
 
   int _sortTime(Map<String, dynamic> data) {
