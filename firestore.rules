@@ -1,0 +1,121 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function isMemberData(data) {
+      return signedIn()
+        && data.memberIds is list
+        && data.memberIds.hasAny([uid()]);
+    }
+
+    function isConversationMember(conversationId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/conversations/$(conversationId))
+          .data.memberIds.hasAny([uid()]);
+    }
+
+    function onlyLastMessageChanged() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'lastMessage',
+        'lastMessageAt',
+        'lastMessageSenderId',
+        'updatedAt'
+      ])
+      && request.resource.data.memberIds == resource.data.memberIds;
+    }
+
+    function canJoinWithInvite(conversationId) {
+      return !isMemberData(resource.data)
+        && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+        && request.resource.data.memberIds.hasAny([uid()])
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'memberIds',
+          'memberNames',
+          'memberImages',
+          'joinCodeUsed',
+          'updatedAt'
+        ])
+        && request.resource.data.joinCodeUsed is string
+        && exists(/databases/$(database)/documents/inviteCodes/$(request.resource.data.joinCodeUsed))
+        && get(/databases/$(database)/documents/inviteCodes/$(request.resource.data.joinCodeUsed))
+          .data.conversationId == conversationId;
+    }
+
+    match /users/{userId} {
+      allow get: if signedIn() && userId == uid();
+      allow create, update: if signedIn() && userId == uid()
+        && request.resource.data.username is string
+        && request.resource.data.email is string;
+      allow list, delete: if false;
+
+      match /fcmTokens/{tokenId} {
+        allow read, create, update, delete: if signedIn() && userId == uid();
+      }
+    }
+
+    match /userEmails/{emailId} {
+      allow get: if signedIn();
+      allow list, delete: if false;
+      allow create, update: if signedIn()
+        && request.resource.data.uid == uid()
+        && request.resource.data.username is string;
+    }
+
+    match /inviteCodes/{code} {
+      allow get: if signedIn();
+      allow list, update, delete: if false;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.conversationId is string
+        && existsAfter(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId))
+        && getAfter(/databases/$(database)/documents/conversations/$(request.resource.data.conversationId))
+          .data.createdBy == uid();
+    }
+
+    match /conversations/{conversationId} {
+      allow read: if isMemberData(resource.data);
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.hasAny([uid()])
+        && request.resource.data.memberIds.size() <= 50;
+      allow update: if signedIn()
+        && (
+          (isMemberData(resource.data) && onlyLastMessageChanged())
+          || canJoinWithInvite(conversationId)
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isConversationMember(conversationId);
+        allow create: if isConversationMember(conversationId)
+          && request.resource.data.keys().hasOnly([
+            'text',
+            'createdAt',
+            'userId',
+            'username',
+            'userImage'
+          ])
+          && request.resource.data.userId == uid()
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.username is string;
+        allow update, delete: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

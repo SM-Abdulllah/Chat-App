@@ -1,0 +1,119 @@
+import 'package:chat_app/services/chat_service.dart';
+import 'package:flutter/material.dart';
+
+class NewMessage extends StatefulWidget {
+  const NewMessage({super.key, required this.conversationId});
+
+  final String conversationId;
+
+  @override
+  State<NewMessage> createState() {
+    return _NewMessageState();
+  }
+}
+
+class _NewMessageState extends State<NewMessage> {
+  final _messageController = TextEditingController();
+  var _isSending = false;
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitMessage() async {
+    final enteredMessage = _messageController.text.trim();
+
+    if (enteredMessage.isEmpty || _isSending) {
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    _messageController.clear();
+
+    setState(() {
+      _isSending = true;
+    });
+
+    try {
+      await ChatService.sendMessage(
+        conversationId: widget.conversationId,
+        text: enteredMessage,
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSending = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withAlpha(18),
+              blurRadius: 18,
+              offset: const Offset(0, -4),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _messageController,
+                textCapitalization: TextCapitalization.sentences,
+                autocorrect: true,
+                enableSuggestions: true,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _submitMessage(),
+                decoration: const InputDecoration(
+                  hintText: 'Message',
+                  prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: IconButton.filled(
+                tooltip: 'Send',
+                onPressed: _isSending ? null : _submitMessage,
+                icon: _isSending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
