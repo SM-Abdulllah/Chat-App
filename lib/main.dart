@@ -23,7 +23,7 @@ class App extends StatelessWidget {
           seedColor: const Color(0xFF146C94),
           brightness: Brightness.light,
         ).copyWith(
-          primary: const Color(0xFF146C94),
+          primary: const Color(0xFF12695F),
           onPrimary: Colors.white,
           secondary: const Color(0xFFEF8354),
           onSecondary: Colors.white,
@@ -98,11 +98,9 @@ class App extends StatelessWidget {
             return const SplashScreen();
           }
 
-          if (snapshot.hasData) {
-            return const ChatScreen();
-          }
-
-          return const AuthScreen();
+          return ValueListenableBuilder<bool>(valueListenable: registering,
+            builder: (_, busy, __) => !busy && snapshot.hasData
+              ? ChatScreen(key: ValueKey(snapshot.data!.uid)) : const AuthScreen());
         },
       ),
     );

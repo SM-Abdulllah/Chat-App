@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -148,14 +149,10 @@ class ChatService {
     final conversationRef = _firestore
         .collection('conversations')
         .doc(conversationId);
-    final conversationSnapshot = await conversationRef.get();
-
-    if (conversationSnapshot.exists) {
-      return conversationId;
-    }
-
     final profile = await _currentUserProfile();
-    await conversationRef.set({
+    await _firestore.runTransaction((transaction) async {
+      if ((await transaction.get(conversationRef)).exists) return;
+      transaction.set(conversationRef, {
       'type': 'direct',
       'title': '',
       'inviteCode': '',
@@ -172,13 +169,15 @@ class ChatService {
       'lastMessageAt': null,
       'lastMessageSenderId': '',
     });
-
+    });
     return conversationId;
   }
 
   static Future<void> sendMessage({
     required String conversationId,
     required String text,
+    Uint8List? bytes,
+    String? attachmentKind,
   }) async {
     final trimmedText = text.trim();
 
@@ -206,8 +205,12 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'userId': user.uid,
       'username': profile.name,
-      'userImage': null,
+      'userImage': profile.photo,
+      if (bytes != null) 'attachmentKind': attachmentKind,
     });
+    if (bytes != null) {
+      batch.set(messageRef.collection('media').doc('file'), {'bytes': Blob(bytes)});
+    }
     batch.update(conversationRef, {
       'lastMessage': trimmedText,
       'lastMessageAt': FieldValue.serverTimestamp(),
@@ -256,12 +259,14 @@ class ChatService {
 
     return _UserProfile(
       name: data?['username'] ?? user.displayName ?? 'Chat member',
+      photo: data?['photo'],
     );
   }
 }
 
 class _UserProfile {
-  const _UserProfile({required this.name});
+  const _UserProfile({required this.name, this.photo});
 
   final String name;
+  final String? photo;
 }

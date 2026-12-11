@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 
 // A MessageBubble for showing a single chat message on the ChatScreen.
@@ -168,12 +169,23 @@ class _Avatar extends StatelessWidget {
         ],
       ),
       child: CircleAvatar(
-        backgroundImage: userImage != null ? NetworkImage(userImage!) : null,
+        backgroundImage: _image(),
         backgroundColor: theme.colorScheme.primaryContainer,
         child: userImage == null
             ? Icon(Icons.person_rounded, color: theme.colorScheme.primary)
             : null,
       ),
     );
+  }
+
+  ImageProvider? _image() {
+    final value = userImage;
+    if (value == null) return null;
+    if (value.startsWith('https://')) return NetworkImage(value);
+    try {
+      return MemoryImage(base64Decode(value));
+    } on FormatException {
+      return null;
+    }
   }
 }

@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:chat_app/widgets/media_actions.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -15,6 +16,7 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _knownConversationTimes = <String, int>{};
+  late final _conversations = ChatService.conversationsStream();
 
   String? _selectedConversationId;
   var _isConversationActionRunning = false;
@@ -124,7 +126,7 @@ class _ChatScreenState extends State<ChatScreen> {
     TextInputType? keyboardType,
     TextCapitalization textCapitalization = TextCapitalization.sentences,
   }) async {
-    final controller = TextEditingController();
+    var enteredValue = '';
     final formKey = GlobalKey<FormState>();
 
     final result = await showDialog<String>(
@@ -135,7 +137,7 @@ class _ChatScreenState extends State<ChatScreen> {
           content: Form(
             key: formKey,
             child: TextFormField(
-              controller: controller,
+              onChanged: (value) => enteredValue = value,
               autofocus: true,
               keyboardType: keyboardType,
               textCapitalization: textCapitalization,
@@ -156,7 +158,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 if (!formKey.currentState!.validate()) {
                   return;
                 }
-                Navigator.of(ctx).pop(controller.text.trim());
+                Navigator.of(ctx).pop(enteredValue.trim());
               },
               child: const Text('Continue'),
             ),
@@ -165,7 +167,6 @@ class _ChatScreenState extends State<ChatScreen> {
       },
     );
 
-    controller.dispose();
     return result;
   }
 
@@ -187,11 +188,11 @@ class _ChatScreenState extends State<ChatScreen> {
     final selectedStillExists =
         selectedId != null && conversations.any((doc) => doc.id == selectedId);
 
-    if (selectedStillExists) {
+    if (selectedId == null || selectedStillExists) {
       return;
     }
 
-    final nextSelection = conversations.isEmpty ? null : conversations.first.id;
+    const String? nextSelection = null;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _selectedConversationId == nextSelection) {
@@ -210,6 +211,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: _selectedConversationId == null ? null : BackButton(
+          onPressed: () => setState(() => _selectedConversationId = null),
+        ),
         title: const Row(
           children: [
             Icon(Icons.forum_rounded),
@@ -218,6 +222,8 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
+          IconButton(tooltip: 'Change profile photo', icon: const Icon(Icons.add_a_photo_outlined),
+            onPressed: () => choosePhoto(context)),
           IconButton(
             tooltip: 'Logout',
             onPressed: _signOut,
@@ -228,7 +234,7 @@ class _ChatScreenState extends State<ChatScreen> {
       body: DecoratedBox(
         decoration: const BoxDecoration(color: Color(0xFFF5F7FA)),
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: ChatService.conversationsStream(),
+          stream: _conversations,
           builder: (ctx, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
@@ -261,40 +267,44 @@ class _ChatScreenState extends State<ChatScreen> {
 
             return Column(
               children: [
-                _ConversationActions(
+                if (selectedConversation == null) _ConversationActions(
                   isBusy: _isConversationActionRunning,
                   onNewChat: _startDirectChat,
                   onNewGroup: _createGroup,
                   onJoin: _joinByCode,
                 ),
-                if (conversations.isNotEmpty)
-                  _ConversationStrip(
-                    conversations: conversations,
-                    selectedConversationId: _selectedConversationId,
-                    onSelect: (conversationId) {
-                      setState(() {
-                        _selectedConversationId = conversationId;
-                      });
+                if (selectedConversation == null && conversations.isNotEmpty)
+                  Expanded(child: ListView.separated(
+                    itemCount: conversations.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
+                    itemBuilder: (_, index) {
+                      final doc = conversations[index];
+                      final data = doc.data();
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                        leading: CircleAvatar(child: Icon(data['type'] == 'group' ? Icons.groups : Icons.person_outline)),
+                        title: Text(_conversationTitle(data), style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text((data['lastMessage'] ?? '').toString().isEmpty ? 'No messages yet' : data['lastMessage'], maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => setState(() => _selectedConversationId = doc.id),
+                      );
                     },
-                  ),
-                if (selectedConversation == null)
+                  ))
+                else if (selectedConversation == null)
                   Expanded(
                     child: Center(
-                      child: Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        color: theme.colorScheme.primary,
-                        size: 56,
-                      ),
+                      child: Text('Start a chat or join a group', style: theme.textTheme.titleMedium),
                     ),
                   )
                 else ...[
                   _ConversationHeader(conversation: selectedConversation),
                   Expanded(
                     child: ChatMessages(
+                      key: ValueKey(selectedConversation.id),
                       conversationId: selectedConversation.id,
                     ),
                   ),
-                  NewMessage(conversationId: selectedConversation.id),
+                  NewMessage(key: ValueKey(selectedConversation.id), conversationId: selectedConversation.id),
                 ],
               ],
             );
@@ -421,80 +431,6 @@ class _ConversationActions extends StatelessWidget {
   }
 }
 
-class _ConversationStrip extends StatelessWidget {
-  const _ConversationStrip({
-    required this.conversations,
-    required this.selectedConversationId,
-    required this.onSelect,
-  });
-
-  final List<QueryDocumentSnapshot<Map<String, dynamic>>> conversations;
-  final String? selectedConversationId;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 86,
-      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 10),
-      color: Theme.of(context).colorScheme.surface,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: conversations.length,
-        separatorBuilder: (ctx, index) => const SizedBox(width: 8),
-        itemBuilder: (ctx, index) {
-          final conversation = conversations[index];
-          final data = conversation.data();
-          final isSelected = conversation.id == selectedConversationId;
-          final title = _conversationTitle(data);
-          final lastMessage = (data['lastMessage'] ?? '') as String;
-
-          return InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => onSelect(conversation.id),
-            child: Container(
-              width: 180,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? Theme.of(context).colorScheme.primaryContainer
-                    : const Color(0xFFF7FAFC),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isSelected
-                      ? Theme.of(context).colorScheme.primary
-                      : const Color(0xFFE4E9F0),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    lastMessage.isEmpty ? 'No messages yet' : lastMessage,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.black.withAlpha(150),
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
 
 class _ConversationHeader extends StatelessWidget {
   const _ConversationHeader({required this.conversation});

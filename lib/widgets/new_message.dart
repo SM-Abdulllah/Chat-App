@@ -1,5 +1,6 @@
 import 'package:chat_app/services/chat_service.dart';
 import 'package:flutter/material.dart';
+import 'media_actions.dart';
 
 class NewMessage extends StatefulWidget {
   const NewMessage({super.key, required this.conversationId});
@@ -30,7 +31,6 @@ class _NewMessageState extends State<NewMessage> {
     }
 
     FocusScope.of(context).unfocus();
-    _messageController.clear();
 
     setState(() {
       _isSending = true;
@@ -41,6 +41,9 @@ class _NewMessageState extends State<NewMessage> {
         conversationId: widget.conversationId,
         text: enteredMessage,
       );
+      if (mounted && _messageController.text.trim() == enteredMessage) {
+        _messageController.clear();
+      }
     } catch (error) {
       if (!mounted) {
         return;
@@ -79,6 +82,15 @@ class _NewMessageState extends State<NewMessage> {
         ),
         child: Row(
           children: [
+            PopupMenuButton<String>(
+              tooltip: 'Attach file',
+              icon: const Icon(Icons.attach_file),
+              onSelected: (kind) => attachFile(context, widget.conversationId, kind),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'photo', child: Text('Photo')),
+                PopupMenuItem(value: 'document', child: Text('Document')),
+              ],
+            ),
             Expanded(
               child: TextField(
                 controller: _messageController,

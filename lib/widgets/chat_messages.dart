@@ -2,6 +2,7 @@ import 'package:chat_app/widgets/message_bubble.dart';
 import 'package:chat_app/services/chat_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'media_actions.dart';
 
 class ChatMessages extends StatelessWidget {
   const ChatMessages({super.key, required this.conversationId});
@@ -66,6 +67,9 @@ class ChatMessages extends StatelessWidget {
           itemCount: loadedMessages.length,
           itemBuilder: (ctx, index) {
             final chatMessage = loadedMessages[index].data();
+            if (chatMessage['attachmentKind'] != null) {
+              return AttachmentTile(message: loadedMessages[index]);
+            }
             final nextChatMessage = index + 1 < loadedMessages.length
                 ? loadedMessages[index + 1].data()
                 : null;

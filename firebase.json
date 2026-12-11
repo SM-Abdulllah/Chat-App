@@ -22,6 +22,11 @@
       }
     }
   },
+  "emulators": {
+    "auth": {"port": 9099},
+    "firestore": {"port": 8182},
+    "ui": {"enabled": false}
+  },
   "firestore": {
     "rules": "firestore.rules"
   },

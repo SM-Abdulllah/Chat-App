@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 final _firebase = FirebaseAuth.instance;
+final registering = ValueNotifier(false);
+bool validEmail(String value) => RegExp(r'^[^\s@/]+@[^\s@/]+\.[^\s@/]+$').hasMatch(value.trim());
 
 enum AuthMode { login, signup }
 
@@ -53,6 +55,7 @@ class _AuthScreenState extends State<AuthScreen> {
           password: _enteredPassword,
         );
       } else {
+        registering.value = true;
         final userCredentials = await _firebase.createUserWithEmailAndPassword(
           email: _enteredEmail,
           password: _enteredPassword,
@@ -60,26 +63,22 @@ class _AuthScreenState extends State<AuthScreen> {
 
         await userCredentials.user!.updateDisplayName(_enteredUsername);
 
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(userCredentials.user!.uid)
-            .set({
+        final db = FirebaseFirestore.instance;
+        final batch = db.batch();
+        batch.set(db.collection('users').doc(userCredentials.user!.uid), {
               'username': _enteredUsername,
               'email': _enteredEmail,
               'emailLowercase': ChatService.normalizeEmail(_enteredEmail),
               'avatarSeed': userCredentials.user!.uid,
               'createdAt': FieldValue.serverTimestamp(),
             });
-        await FirebaseFirestore.instance
-            .collection('userEmails')
-            .doc(ChatService.normalizeEmail(_enteredEmail))
-            .set({
+        batch.set(db.collection('userEmails').doc(ChatService.normalizeEmail(_enteredEmail)), {
               'uid': userCredentials.user!.uid,
               'username': _enteredUsername,
               'avatarSeed': userCredentials.user!.uid,
               'createdAt': FieldValue.serverTimestamp(),
             });
-        await _firebase.signOut();
+        await batch.commit();
 
         if (mounted) {
           setState(() {
@@ -89,10 +88,18 @@ class _AuthScreenState extends State<AuthScreen> {
         }
       }
     } on FirebaseAuthException catch (error) {
-      _showError(error.message ?? 'Authentication failed.');
+      _showError(switch (error.code) {
+        'wrong-password' || 'invalid-credential' || 'user-not-found' => 'Email or password is incorrect.',
+        'email-already-in-use' => 'This email already has an account. Try logging in.',
+        'too-many-requests' => 'Too many attempts. Please try again later.',
+        _ => error.message ?? 'Authentication failed.',
+      });
     } on FirebaseException catch (error) {
       _showError(error.message ?? 'Something went wrong.');
     } finally {
+      if (registering.value) {
+        try { await _firebase.signOut(); } finally { registering.value = false; }
+      }
       if (mounted) {
         setState(() {
           _isAuthenticating = false;
@@ -119,7 +126,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _sendPasswordReset() async {
     final email = _emailController.text.trim();
 
-    if (email.isEmpty || !email.contains('@')) {
+    if (!validEmail(email)) {
       _showError('Enter your account email first.');
       return;
     }
@@ -142,7 +149,7 @@ class _AuthScreenState extends State<AuthScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF112A46), Color(0xFF146C94), Color(0xFFEF8354)],
+            colors: [Color(0xFF0C524F), Color(0xFF16776F), Color(0xFFE4F1EB)],
           ),
         ),
         child: SafeArea(
@@ -232,7 +239,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 validator: (value) {
                                   if (value == null ||
                                       value.trim().isEmpty ||
-                                      !value.contains('@')) {
+                                      !validEmail(value)) {
                                     return 'Please enter a valid email address.';
                                   }
 
