@@ -32,17 +32,15 @@
   },
   "hosting": {
     "public": "build/web",
-    "headers": [
+    "redirects": [
       {
         "source": "/downloads/flutterchat.apk",
-        "headers": [
-          {"key": "Content-Type", "value": "application/vnd.android.package-archive"},
-          {"key": "Content-Disposition", "value": "attachment; filename=flutterchat.apk"},
-          {"key": "Cache-Control", "value": "no-cache"}
-        ]
+        "destination": "https://github.com/SM-Abdulllah/Chat-App/raw/refs/heads/android-download/flutterchat.apk",
+        "type": 302
       }
     ],
     "ignore": [
+      "downloads/**",
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
