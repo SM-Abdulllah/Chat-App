@@ -1,3 +1,10 @@
+import 'dart:async';
+import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart';
+import '../features/common.dart';
+import '../features/stories.dart';
+import '../features/organizer.dart';
+import '../features/profile.dart';
 import 'package:chat_app/services/chat_service.dart';
 import 'package:chat_app/widgets/chat_messages.dart';
 import 'package:chat_app/widgets/new_message.dart';
@@ -5,7 +12,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:chat_app/widgets/media_actions.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -22,7 +28,73 @@ class _ChatScreenState extends State<ChatScreen> {
   var _isConversationActionRunning = false;
   var _hasLoadedConversations = false;
 
+  int tab = 0;
+  final tabs = ['Chats', 'Stories', 'Calendar', 'Notes'];
+  StreamSubscription<Uri>? links;
+  Uri? lastInvite;
+  final reminders = ReminderSync();
+  @override
+  void initState() {
+    super.initState();
+    reminders.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (kIsWeb) {
+        handleInvite(Uri.base);
+      } else {
+        links = AppLinks().uriLinkStream.listen(handleInvite);
+        final uri = await AppLinks().getInitialLink();
+        if (uri != null && mounted) handleInvite(uri);
+      }
+    });
+  }
+
+  void handleInvite(Uri uri) async {
+    final code = uri.queryParameters['code'];
+    if (uri.host != 'flutter-chat-app-220b2.web.app' ||
+        uri.path != '/join' ||
+        code == null ||
+        !RegExp(r'^[A-Z2-9]{8}$').hasMatch(code) ||
+        uri == lastInvite) {
+      return;
+    }
+    lastInvite = uri;
+    final join = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr(ctx, 'Join group')),
+        content: Text(code),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(tr(ctx, 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(tr(ctx, 'Join group')),
+          ),
+        ],
+      ),
+    );
+    lastInvite = null;
+    if (join == true && mounted) {
+      setState(() => tab = 0);
+      await _runConversationAction(
+        () => ChatService.joinConversationByCode(code),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    reminders.close();
+    links?.cancel();
+    super.dispose();
+  }
+
   Future<void> _signOut() async {
+    await reminders.close();
+    if (androidAlerts) await alerts.cancelAll();
     await FirebaseAuth.instance.signOut();
   }
 
@@ -33,7 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
       icon: Icons.groups_rounded,
       validator: (value) {
         if (value.trim().length < 3) {
-          return 'Use at least 3 characters.';
+          return tr(context, 'Use at least 3 characters.');
         }
         return null;
       },
@@ -54,7 +126,7 @@ class _ChatScreenState extends State<ChatScreen> {
       textCapitalization: TextCapitalization.characters,
       validator: (value) {
         if (value.trim().length < 6) {
-          return 'Enter a valid invite code.';
+          return tr(context, 'Enter a valid invite code.');
         }
         return null;
       },
@@ -79,7 +151,7 @@ class _ChatScreenState extends State<ChatScreen> {
       validator: (value) {
         final email = value.trim();
         if (email.isEmpty || !email.contains('@')) {
-          return 'Enter a valid email address.';
+          return tr(context, 'Enter a valid email address.');
         }
         return null;
       },
@@ -102,11 +174,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (mounted) {
         setState(() {
+          tab = 0;
           _selectedConversationId = conversationId;
         });
       }
     } on FirebaseException catch (error) {
-      _showError(error.message ?? 'Conversation action failed.');
+      if (mounted) {
+        _showError(tr(context, error.message ?? 'Conversation action failed.'));
+      }
     } catch (error) {
       _showError('$error'.replaceFirst('Exception: ', ''));
     } finally {
@@ -133,7 +208,7 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          title: Text(title),
+          title: Text(tr(context, title)),
           content: Form(
             key: formKey,
             child: TextFormField(
@@ -142,7 +217,7 @@ class _ChatScreenState extends State<ChatScreen> {
               keyboardType: keyboardType,
               textCapitalization: textCapitalization,
               decoration: InputDecoration(
-                labelText: label,
+                labelText: tr(context, label),
                 prefixIcon: Icon(icon),
               ),
               validator: (value) => validator(value ?? ''),
@@ -151,7 +226,7 @@ class _ChatScreenState extends State<ChatScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
+              child: Text(tr(context, 'Cancel')),
             ),
             FilledButton(
               onPressed: () {
@@ -160,7 +235,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 }
                 Navigator.of(ctx).pop(enteredValue.trim());
               },
-              child: const Text('Continue'),
+              child: Text(tr(context, 'Continue')),
             ),
           ],
         );
@@ -209,106 +284,187 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: _selectedConversationId == null ? null : BackButton(
-          onPressed: () => setState(() => _selectedConversationId = null),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.forum_rounded),
-            SizedBox(width: 10),
-            Text('FlutterChat'),
+    return PopScope(
+      canPop: _selectedConversationId == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && mounted) setState(() => _selectedConversationId = null);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: _selectedConversationId == null
+              ? null
+              : BackButton(
+                  onPressed: () =>
+                      setState(() => _selectedConversationId = null),
+                ),
+          title: Text(
+            tr(context, tabs[tab]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            const LanguageButton(),
+            IconButton(
+              tooltip: tr(context, 'Profile'),
+              icon: const Icon(Icons.account_circle_outlined),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ProfilePage()),
+              ),
+            ),
+            IconButton(
+              tooltip: tr(context, 'Logout'),
+              onPressed: _signOut,
+              icon: const Icon(Icons.logout_rounded),
+            ),
           ],
         ),
-        actions: [
-          IconButton(tooltip: 'Change profile photo', icon: const Icon(Icons.add_a_photo_outlined),
-            onPressed: () => choosePhoto(context)),
-          IconButton(
-            tooltip: 'Logout',
-            onPressed: _signOut,
-            icon: const Icon(Icons.logout_rounded),
-          ),
-        ],
-      ),
-      body: DecoratedBox(
-        decoration: const BoxDecoration(color: Color(0xFFF5F7FA)),
-        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _conversations,
-          builder: (ctx, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-
-            if (snapshot.hasError) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    _conversationLoadError(snapshot.error),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              );
-            }
-
-            final conversations = [...?snapshot.data?.docs];
-            conversations.sort((left, right) {
-              final leftTime = _sortTime(left.data());
-              final rightTime = _sortTime(right.data());
-              return rightTime.compareTo(leftTime);
-            });
-            _syncSelectedConversation(conversations);
-            _notifyAboutIncomingMessages(conversations);
-
-            final selectedConversation = conversations
-                .where((doc) => doc.id == _selectedConversationId)
-                .firstOrNull;
-
-            return Column(
-              children: [
-                if (selectedConversation == null) _ConversationActions(
-                  isBusy: _isConversationActionRunning,
-                  onNewChat: _startDirectChat,
-                  onNewGroup: _createGroup,
-                  onJoin: _joinByCode,
-                ),
-                if (selectedConversation == null && conversations.isNotEmpty)
-                  Expanded(child: ListView.separated(
-                    itemCount: conversations.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
-                    itemBuilder: (_, index) {
-                      final doc = conversations[index];
-                      final data = doc.data();
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-                        leading: CircleAvatar(child: Icon(data['type'] == 'group' ? Icons.groups : Icons.person_outline)),
-                        title: Text(_conversationTitle(data), style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text((data['lastMessage'] ?? '').toString().isEmpty ? 'No messages yet' : data['lastMessage'], maxLines: 1, overflow: TextOverflow.ellipsis),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => setState(() => _selectedConversationId = doc.id),
-                      );
-                    },
-                  ))
-                else if (selectedConversation == null)
-                  Expanded(
-                    child: Center(
-                      child: Text('Start a chat or join a group', style: theme.textTheme.titleMedium),
+        bottomNavigationBar: _selectedConversationId == null
+            ? NavigationBar(
+                selectedIndex: tab,
+                onDestinationSelected: (v) => setState(() => tab = v),
+                destinations: [
+                  for (final (i, key) in tabs.indexed)
+                    NavigationDestination(
+                      icon: Icon(
+                        [
+                          Icons.forum_outlined,
+                          Icons.auto_stories_outlined,
+                          Icons.calendar_month_outlined,
+                          Icons.folder_outlined,
+                        ][i],
+                      ),
+                      label: tr(context, key),
                     ),
-                  )
-                else ...[
-                  _ConversationHeader(conversation: selectedConversation),
-                  Expanded(
-                    child: ChatMessages(
+                ],
+              )
+            : null,
+        body: DecoratedBox(
+          decoration: const BoxDecoration(color: Color(0xFFF5F7FA)),
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _conversations,
+            builder: (ctx, snapshot) {
+              if (snapshot.hasData) {
+                _notifyAboutIncomingMessages(snapshot.data!.docs);
+              }
+              if (tab == 2) return const CalendarPage();
+              if (tab == 3) return const NotesPage();
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      _conversationLoadError(snapshot.error),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                );
+              }
+
+              final conversations = [...?snapshot.data?.docs];
+              conversations.sort((left, right) {
+                final leftTime = _sortTime(left.data());
+                final rightTime = _sortTime(right.data());
+                return rightTime.compareTo(leftTime);
+              });
+              _syncSelectedConversation(conversations);
+              if (tab == 1) return StoriesPage(conversations);
+
+              final selectedConversation = conversations
+                  .where((doc) => doc.id == _selectedConversationId)
+                  .firstOrNull;
+
+              return Column(
+                children: [
+                  if (selectedConversation == null)
+                    _ConversationActions(
+                      isBusy: _isConversationActionRunning,
+                      onNewChat: _startDirectChat,
+                      onNewGroup: _createGroup,
+                      onJoin: _joinByCode,
+                    ),
+                  if (selectedConversation == null && conversations.isNotEmpty)
+                    Expanded(
+                      child: ListView.separated(
+                        itemCount: conversations.length,
+                        separatorBuilder: (_, __) =>
+                            const Divider(height: 1, indent: 72),
+                        itemBuilder: (_, index) {
+                          final doc = conversations[index];
+                          final data = doc.data();
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 6,
+                            ),
+                            leading: CircleAvatar(
+                              child: Icon(
+                                data['type'] == 'group'
+                                    ? Icons.groups
+                                    : Icons.person_outline,
+                              ),
+                            ),
+                            title: Text(
+                              _conversationTitle(data),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              (data['lastMessage'] ?? '').toString().isEmpty
+                                  ? tr(context, 'No messages yet')
+                                  : data['lastMessage'],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => setState(
+                              () => _selectedConversationId = doc.id,
+                            ),
+                          );
+                        },
+                      ),
+                    )
+                  else if (selectedConversation == null)
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          tr(context, 'Start a chat or join a group'),
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                    )
+                  else ...[
+                    InkWell(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DetailsPage(selectedConversation),
+                        ),
+                      ),
+                      child: _ConversationHeader(
+                        conversation: selectedConversation,
+                      ),
+                    ),
+                    Expanded(
+                      child: ChatMessages(
+                        key: ValueKey(selectedConversation.id),
+                        conversationId: selectedConversation.id,
+                      ),
+                    ),
+                    NewMessage(
                       key: ValueKey(selectedConversation.id),
                       conversationId: selectedConversation.id,
                     ),
-                  ),
-                  NewMessage(key: ValueKey(selectedConversation.id), conversationId: selectedConversation.id),
+                  ],
                 ],
-              ],
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -378,7 +534,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('New message: $latestIncomingMessage')),
+        SnackBar(
+          content: Text(
+            '${tr(context, "New message")} · $latestIncomingMessage',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
       );
     });
   }
@@ -408,7 +570,7 @@ class _ConversationActions extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: isBusy ? null : onNewChat,
               icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text('Chat'),
+              label: Text(tr(context, 'Chat')),
             ),
           ),
           const SizedBox(width: 8),
@@ -416,12 +578,12 @@ class _ConversationActions extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: isBusy ? null : onNewGroup,
               icon: const Icon(Icons.groups_rounded),
-              label: const Text('Group'),
+              label: Text(tr(context, 'Group')),
             ),
           ),
           const SizedBox(width: 8),
           IconButton.outlined(
-            tooltip: 'Join group',
+            tooltip: tr(context, 'Join group'),
             onPressed: isBusy ? null : onJoin,
             icon: const Icon(Icons.key_rounded),
           ),
@@ -430,7 +592,6 @@ class _ConversationActions extends StatelessWidget {
     );
   }
 }
-
 
 class _ConversationHeader extends StatelessWidget {
   const _ConversationHeader({required this.conversation});
@@ -477,7 +638,7 @@ class _ConversationHeader extends StatelessWidget {
                 await Clipboard.setData(ClipboardData(text: inviteCode));
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Invite code copied.')),
+                    SnackBar(content: Text(tr(context, 'Invite code copied.'))),
                   );
                 }
               },

@@ -1,3 +1,5 @@
+import '../features/common.dart';
+import '../features/voice.dart';
 import 'package:chat_app/services/chat_service.dart';
 import 'package:flutter/material.dart';
 import 'media_actions.dart';
@@ -83,13 +85,32 @@ class _NewMessageState extends State<NewMessage> {
         child: Row(
           children: [
             PopupMenuButton<String>(
-              tooltip: 'Attach file',
+              tooltip: tr(context, 'Attach file'),
               icon: const Icon(Icons.attach_file),
-              onSelected: (kind) => attachFile(context, widget.conversationId, kind),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'photo', child: Text('Photo')),
-                PopupMenuItem(value: 'document', child: Text('Document')),
+              onSelected: (kind) =>
+                  attachFile(context, widget.conversationId, kind),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'camera',
+                  child: Text(tr(context, 'Camera')),
+                ),
+                PopupMenuItem(
+                  value: 'photo',
+                  child: Text(tr(context, 'Photo')),
+                ),
+                PopupMenuItem(
+                  value: 'document',
+                  child: Text(tr(context, 'Document')),
+                ),
               ],
+            ),
+            IconButton(
+              tooltip: tr(context, 'Voice message'),
+              icon: const Icon(Icons.mic_none),
+              onPressed: () => showDialog(
+                context: context,
+                builder: (_) => VoiceComposer(widget.conversationId),
+              ),
             ),
             Expanded(
               child: TextField(
@@ -101,10 +122,7 @@ class _NewMessageState extends State<NewMessage> {
                 maxLines: 4,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _submitMessage(),
-                decoration: const InputDecoration(
-                  hintText: 'Message',
-                  prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
-                ),
+                decoration: InputDecoration(hintText: tr(context, 'Message')),
               ),
             ),
             const SizedBox(width: 10),
@@ -112,7 +130,7 @@ class _NewMessageState extends State<NewMessage> {
               width: 48,
               height: 48,
               child: IconButton.filled(
-                tooltip: 'Send',
+                tooltip: tr(context, 'Send'),
                 onPressed: _isSending ? null : _submitMessage,
                 icon: _isSending
                     ? const SizedBox(

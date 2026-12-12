@@ -42,7 +42,6 @@
     "ignore": [
       "downloads/**",
       "firebase.json",
-      "**/.*",
       "**/node_modules/**"
     ],
     "rewrites": [

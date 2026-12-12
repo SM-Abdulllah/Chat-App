@@ -62,11 +62,48 @@ service cloud.firestore {
         && request.resource.data.email is string;
       allow list, delete: if false;
 
+      match /folders/{folder} {
+        allow read, write: if signedIn() && uid() == userId;
+        match /notes/{note} {
+          allow read, write: if signedIn() && uid() == userId;
+        }
+      }
+      match /events/{event} {
+        allow read, write: if signedIn() && uid() == userId;
+      }
+
       match /fcmTokens/{tokenId} {
         allow read, create, update, delete: if signedIn() && userId == uid();
       }
     }
 
+    match /stories/{story} {
+      function parent() {
+        return get(/databases/$(database)/documents/stories/$(story)).data;
+      }
+      function activeViewer() {
+        return signedIn() && uid() in parent().audience && request.time < parent().expires;
+      }
+      allow read: if signedIn() && uid() in resource.data.audience;
+      allow create: if signedIn() && request.resource.data.owner == uid()
+        && request.resource.data.keys().hasOnly(['owner','audience','expires','created'])
+        && request.resource.data.created == request.time
+        && request.resource.data.expires > request.time
+        && request.resource.data.expires <= request.time + duration.value(7,'d')
+        && request.resource.data.audience is list && uid() in request.resource.data.audience;
+      allow update: if signedIn() && resource.data.owner == uid() && resource.data.expires > request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['audience'])
+        && request.resource.data.audience is list && uid() in request.resource.data.audience;
+      match /content/{id} {
+        allow get: if activeViewer();
+        allow create: if signedIn() && getAfter(/databases/$(database)/documents/stories/$(story)).data.owner == uid();
+      }
+      match /views/{viewer} {
+        allow read: if signedIn() && parent().owner == uid();
+        allow create, update: if activeViewer() && viewer == uid()
+          && request.resource.data.keys().hasOnly(['time','name']) && request.resource.data.time == request.time;
+      }
+    }
     match /userEmails/{emailId} {
       allow get: if signedIn();
       allow list, delete: if false;
@@ -99,6 +136,10 @@ service cloud.firestore {
         && (
           (isMemberData(resource.data) && onlyLastMessageChanged())
           || canJoinWithInvite(conversationId)
+          || (resource.data.type == 'group' && resource.data.createdBy == uid()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds','memberNames'])
+            && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+            && request.resource.data.memberIds.size() <= 50)
         );
       allow delete: if false;
 
@@ -117,7 +158,7 @@ service cloud.firestore {
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 2000
           && request.resource.data.username is string
-          && request.resource.data.get('attachmentKind', 'text') in ['text', 'photo', 'document'];
+          && request.resource.data.get('attachmentKind', 'text') in ['text', 'photo', 'document','voice'];
         allow update, delete: if false;
 
         match /media/{part} {

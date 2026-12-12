@@ -3,6 +3,7 @@ import 'package:chat_app/services/chat_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'media_actions.dart';
+import '../features/common.dart' show tr;
 
 class ChatMessages extends StatelessWidget {
   const ChatMessages({super.key, required this.conversationId});
@@ -44,7 +45,7 @@ class ChatMessages extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'No messages yet.',
+                  tr(context, 'No messages yet.'),
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),

@@ -98,8 +98,11 @@ class ChatService {
       );
     }
 
+    final existing = await conversationsStream().first;
+    if (existing.docs.any((doc) => doc.id == conversationId)) {
+      return conversationId;
+    }
     final profile = await _currentUserProfile();
-
     await _firestore.collection('conversations').doc(conversationId).update({
       'memberIds': FieldValue.arrayUnion([user.uid]),
       'memberNames.${user.uid}': profile.name,
@@ -153,22 +156,22 @@ class ChatService {
     await _firestore.runTransaction((transaction) async {
       if ((await transaction.get(conversationRef)).exists) return;
       transaction.set(conversationRef, {
-      'type': 'direct',
-      'title': '',
-      'inviteCode': '',
-      'memberIds': memberIds,
-      'memberNames': {
-        user.uid: profile.name,
-        targetUid: targetData['username'] ?? 'Chat member',
-      },
-      'memberImages': {user.uid: null, targetUid: null},
-      'createdBy': user.uid,
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-      'lastMessage': '',
-      'lastMessageAt': null,
-      'lastMessageSenderId': '',
-    });
+        'type': 'direct',
+        'title': '',
+        'inviteCode': '',
+        'memberIds': memberIds,
+        'memberNames': {
+          user.uid: profile.name,
+          targetUid: targetData['username'] ?? 'Chat member',
+        },
+        'memberImages': {user.uid: null, targetUid: null},
+        'createdBy': user.uid,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'lastMessage': '',
+        'lastMessageAt': null,
+        'lastMessageSenderId': '',
+      });
     });
     return conversationId;
   }
@@ -209,7 +212,9 @@ class ChatService {
       if (bytes != null) 'attachmentKind': attachmentKind,
     });
     if (bytes != null) {
-      batch.set(messageRef.collection('media').doc('file'), {'bytes': Blob(bytes)});
+      batch.set(messageRef.collection('media').doc('file'), {
+        'bytes': Blob(bytes),
+      });
     }
     batch.update(conversationRef, {
       'lastMessage': trimmedText,

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.example.chat_app",
+      "sha256_cert_fingerprints": [
+        "47:5F:EA:3C:CD:32:59:88:EE:BF:06:45:4B:49:A4:EE:1F:3F:B6:B8:15:53:19:E5:96:80:E8:9F:49:37:54:BA"
+      ]
+    }
+  }
+]

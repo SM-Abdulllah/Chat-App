@@ -1,3 +1,4 @@
+import '../features/common.dart' show tr, LanguageButton;
 import 'package:chat_app/services/chat_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -5,7 +6,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 final _firebase = FirebaseAuth.instance;
 final registering = ValueNotifier(false);
-bool validEmail(String value) => RegExp(r'^[^\s@/]+@[^\s@/]+\.[^\s@/]+$').hasMatch(value.trim());
+bool validEmail(String value) =>
+    RegExp(r'^[^\s@/]+@[^\s@/]+\.[^\s@/]+$').hasMatch(value.trim());
 
 enum AuthMode { login, signup }
 
@@ -66,18 +68,23 @@ class _AuthScreenState extends State<AuthScreen> {
         final db = FirebaseFirestore.instance;
         final batch = db.batch();
         batch.set(db.collection('users').doc(userCredentials.user!.uid), {
-              'username': _enteredUsername,
-              'email': _enteredEmail,
-              'emailLowercase': ChatService.normalizeEmail(_enteredEmail),
-              'avatarSeed': userCredentials.user!.uid,
-              'createdAt': FieldValue.serverTimestamp(),
-            });
-        batch.set(db.collection('userEmails').doc(ChatService.normalizeEmail(_enteredEmail)), {
-              'uid': userCredentials.user!.uid,
-              'username': _enteredUsername,
-              'avatarSeed': userCredentials.user!.uid,
-              'createdAt': FieldValue.serverTimestamp(),
-            });
+          'username': _enteredUsername,
+          'email': _enteredEmail,
+          'emailLowercase': ChatService.normalizeEmail(_enteredEmail),
+          'avatarSeed': userCredentials.user!.uid,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        batch.set(
+          db
+              .collection('userEmails')
+              .doc(ChatService.normalizeEmail(_enteredEmail)),
+          {
+            'uid': userCredentials.user!.uid,
+            'username': _enteredUsername,
+            'avatarSeed': userCredentials.user!.uid,
+            'createdAt': FieldValue.serverTimestamp(),
+          },
+        );
         await batch.commit();
 
         if (mounted) {
@@ -89,8 +96,11 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } on FirebaseAuthException catch (error) {
       _showError(switch (error.code) {
-        'wrong-password' || 'invalid-credential' || 'user-not-found' => 'Email or password is incorrect.',
-        'email-already-in-use' => 'This email already has an account. Try logging in.',
+        'wrong-password' ||
+        'invalid-credential' ||
+        'user-not-found' => 'Email or password is incorrect.',
+        'email-already-in-use' =>
+          'This email already has an account. Try logging in.',
         'too-many-requests' => 'Too many attempts. Please try again later.',
         _ => error.message ?? 'Authentication failed.',
       });
@@ -98,7 +108,11 @@ class _AuthScreenState extends State<AuthScreen> {
       _showError(error.message ?? 'Something went wrong.');
     } finally {
       if (registering.value) {
-        try { await _firebase.signOut(); } finally { registering.value = false; }
+        try {
+          await _firebase.signOut();
+        } finally {
+          registering.value = false;
+        }
       }
       if (mounted) {
         setState(() {
@@ -120,7 +134,7 @@ class _AuthScreenState extends State<AuthScreen> {
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ).showSnackBar(SnackBar(content: Text(tr(context, message))));
   }
 
   Future<void> _sendPasswordReset() async {
@@ -144,6 +158,7 @@ class _AuthScreenState extends State<AuthScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
+      appBar: AppBar(actions: const [LanguageButton()]),
       body: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -201,15 +216,15 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                               const SizedBox(height: 18),
                               SegmentedButton<AuthMode>(
-                                segments: const [
+                                segments: [
                                   ButtonSegment(
                                     value: AuthMode.login,
-                                    label: Text('Login'),
+                                    label: Text(tr(context, 'Login')),
                                     icon: Icon(Icons.lock_open_rounded),
                                   ),
                                   ButtonSegment(
                                     value: AuthMode.signup,
-                                    label: Text('Signup'),
+                                    label: Text(tr(context, 'Signup')),
                                     icon: Icon(Icons.person_add_alt_rounded),
                                   ),
                                 ],
@@ -227,8 +242,8 @@ class _AuthScreenState extends State<AuthScreen> {
                               if (!_isLogin) const SizedBox(height: 14),
                               TextFormField(
                                 controller: _emailController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Email Address',
+                                decoration: InputDecoration(
+                                  labelText: tr(context, 'Email Address'),
                                   prefixIcon: Icon(
                                     Icons.alternate_email_rounded,
                                   ),
@@ -240,7 +255,10 @@ class _AuthScreenState extends State<AuthScreen> {
                                   if (value == null ||
                                       value.trim().isEmpty ||
                                       !validEmail(value)) {
-                                    return 'Please enter a valid email address.';
+                                    return tr(
+                                      context,
+                                      'Please enter a valid email address.',
+                                    );
                                   }
 
                                   return null;
@@ -252,8 +270,8 @@ class _AuthScreenState extends State<AuthScreen> {
                               const SizedBox(height: 12),
                               if (!_isLogin)
                                 TextFormField(
-                                  decoration: const InputDecoration(
-                                    labelText: 'Username',
+                                  decoration: InputDecoration(
+                                    labelText: tr(context, 'Username'),
                                     prefixIcon: Icon(
                                       Icons.account_circle_rounded,
                                     ),
@@ -263,7 +281,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                     if (value == null ||
                                         value.isEmpty ||
                                         value.trim().length < 4) {
-                                      return 'Please enter at least 4 characters.';
+                                      return tr(context,'Please enter at least 4 characters.');
                                     }
                                     return null;
                                   },
@@ -273,15 +291,18 @@ class _AuthScreenState extends State<AuthScreen> {
                                 ),
                               if (!_isLogin) const SizedBox(height: 12),
                               TextFormField(
-                                decoration: const InputDecoration(
-                                  labelText: 'Password',
+                                decoration: InputDecoration(
+                                  labelText: tr(context, 'Password'),
                                   prefixIcon: Icon(Icons.key_rounded),
                                 ),
                                 obscureText: true,
                                 validator: (value) {
                                   if (value == null ||
                                       value.trim().length < 6) {
-                                    return 'Password must be at least 6 characters long.';
+                                    return tr(
+                                      context,
+                                      'Password must be at least 6 characters long.',
+                                    );
                                   }
                                   return null;
                                 },
@@ -306,12 +327,14 @@ class _AuthScreenState extends State<AuthScreen> {
                                         ? Icons.login_rounded
                                         : Icons.person_add_alt_1_rounded,
                                   ),
-                                  label: Text(_isLogin ? 'Login' : 'Signup'),
+                                  label: Text(
+                                    tr(context, _isLogin ? 'Login' : 'Signup'),
+                                  ),
                                 ),
                               if (!_isAuthenticating && _isLogin)
                                 TextButton(
                                   onPressed: _sendPasswordReset,
-                                  child: const Text('Forgot password?'),
+                                  child: Text(tr(context, 'Forgot password?')),
                                 ),
                             ],
                           ),
@@ -352,9 +375,9 @@ class _DefaultAvatarNotice extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Profile photos are optional. A default avatar will be used.',
+              tr(context,'Profile photos are optional. A default avatar will be used.'),
             ),
           ),
         ],
